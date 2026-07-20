@@ -45,6 +45,32 @@ func TestEngineComplete(t *testing.T) {
 	}
 }
 
+func TestMessageMetaNotSentToProvider(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"model":"m","choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+
+	eng := New(srv.URL, "m", WithAPIKey("k"))
+	_, err := eng.Complete(context.Background(), agents.Request{
+		Messages: []agents.Message{{Role: "user", Content: "hi", Meta: map[string]any{"hidden": true}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs, _ := gotBody["messages"].([]any)
+	if len(msgs) != 1 {
+		t.Fatalf("expected one message in the wire body, got %v", gotBody["messages"])
+	}
+	if _, leaked := msgs[0].(map[string]any)["meta"]; leaked {
+		t.Error("host-owned Meta must not be sent to the provider")
+	}
+}
+
 func TestEngineSurfacesAPIError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)

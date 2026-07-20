@@ -19,6 +19,12 @@ type Message struct {
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	Name       string     `json:"name,omitempty"`
+
+	// Meta is host-owned metadata, ignored by the engine and never sent to the
+	// model. It round-trips through JSON so a host can persist the transcript as
+	// []Message and keep its own per-message state (presentation flags, a UI
+	// label, an author id) without a parallel message type.
+	Meta map[string]any `json:"meta,omitempty"`
 }
 
 // ToolCall is one tool invocation the model requested. Arguments is a JSON
