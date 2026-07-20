@@ -9,6 +9,8 @@ import (
 
 const defaultMaxSteps = 8
 
+const defaultStepLimitMessage = "Stopped after reaching the tool-step limit without a final answer."
+
 // Harness is a named agent: a system prompt, a model, a tool set, and a cap on
 // how many tool rounds a single turn may take before it must answer.
 type Harness struct {
@@ -17,6 +19,10 @@ type Harness struct {
 	Model        string
 	MaxSteps     int
 	Tools        *Registry
+
+	// StepLimitMessage, when set, replaces the default assistant message a turn
+	// returns after it exhausts MaxSteps without a final answer.
+	StepLimitMessage string
 }
 
 // Conversation is the running transcript. Persist it however you like; it is
@@ -73,7 +79,7 @@ type Runner struct {
 // or the step budget runs out, returning the final content.
 func (r Runner) Turn(ctx context.Context, conv *Conversation, userMessage string) (string, error) {
 	conv.Messages = append(conv.Messages, Message{Role: RoleUser, Content: userMessage})
-	return r.advance(ctx, conv)
+	return r.Advance(ctx, conv)
 }
 
 // Resume runs the tools of a turn paused by Approve, then advances. It errors if
@@ -89,10 +95,14 @@ func (r Runner) Resume(ctx context.Context, conv *Conversation, decisions map[st
 		return "", errors.New("agents: no pending tool calls to resume")
 	}
 	r.runToolCalls(ctx, conv, calls, decisions)
-	return r.advance(ctx, conv)
+	return r.Advance(ctx, conv)
 }
 
-func (r Runner) advance(ctx context.Context, conv *Conversation) (string, error) {
+// Advance drives the tool loop from the conversation's current state, without
+// adding a user message: it calls the model, runs any requested tools (or pauses
+// via Approve), and repeats until a final answer or the step budget runs out. A
+// host that records its own richer user turn appends it, then calls Advance.
+func (r Runner) Advance(ctx context.Context, conv *Conversation) (string, error) {
 	maxSteps := r.Harness.MaxSteps
 	if maxSteps <= 0 {
 		maxSteps = defaultMaxSteps
@@ -136,7 +146,10 @@ func (r Runner) advance(ctx context.Context, conv *Conversation) (string, error)
 		r.runToolCalls(ctx, conv, resp.ToolCalls, nil)
 	}
 
-	const exhausted = "Stopped after reaching the tool-step limit without a final answer."
+	exhausted := r.Harness.StepLimitMessage
+	if exhausted == "" {
+		exhausted = defaultStepLimitMessage
+	}
 	conv.Messages = append(conv.Messages, Message{Role: RoleAssistant, Content: exhausted})
 	return exhausted, nil
 }

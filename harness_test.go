@@ -186,6 +186,45 @@ func TestRunnerStopsAtStepLimit(t *testing.T) {
 	}
 }
 
+func TestRunnerStepLimitMessageOverride(t *testing.T) {
+	loopForever := Response{ToolCalls: []ToolCall{{ID: "c", Name: "echo", Arguments: `{"text":"x"}`}}}
+	eng := &scriptedEngine{responses: []Response{loopForever, loopForever}}
+	r := Runner{Engine: eng, Harness: Harness{MaxSteps: 1, Tools: NewRegistry(echoTool()), StepLimitMessage: "gave up"}}
+	conv := NewConversation("")
+
+	out, err := r.Turn(context.Background(), conv, "loop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "gave up" {
+		t.Errorf("step-limit message = %q, want the override", out)
+	}
+}
+
+func TestAdvanceContinuesWithoutAddingUserMessage(t *testing.T) {
+	eng := &scriptedEngine{responses: []Response{{Content: "answer"}}}
+	r := Runner{Engine: eng, Harness: Harness{Tools: NewRegistry(echoTool())}}
+	// The host recorded its own user turn already.
+	conv := &Conversation{Messages: []Message{{Role: RoleUser, Content: "asked"}}}
+
+	out, err := r.Advance(context.Background(), conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "answer" {
+		t.Errorf("advance content = %q", out)
+	}
+	users := 0
+	for _, m := range conv.Messages {
+		if m.Role == RoleUser {
+			users++
+		}
+	}
+	if users != 1 {
+		t.Errorf("Advance must not add a user message, found %d", users)
+	}
+}
+
 func TestRunnerUnknownTool(t *testing.T) {
 	eng := &scriptedEngine{responses: []Response{
 		{ToolCalls: []ToolCall{{ID: "c1", Name: "nope", Arguments: "{}"}}},
