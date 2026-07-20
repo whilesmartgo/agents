@@ -118,12 +118,53 @@ func TestRunnerApprovePausesAndResumes(t *testing.T) {
 	}
 
 	approved = true
-	out, err := r.Resume(context.Background(), conv)
+	out, err := r.Resume(context.Background(), conv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out != "after tools" {
 		t.Fatalf("resume content = %q", out)
+	}
+}
+
+func TestResumeDeclinesUnapprovedCalls(t *testing.T) {
+	eng := &scriptedEngine{responses: []Response{
+		{ToolCalls: []ToolCall{
+			{ID: "yes", Name: "echo", Arguments: `{"text":"ran"}`},
+			{ID: "no", Name: "echo", Arguments: `{"text":"blocked"}`},
+		}},
+		{Content: "done"},
+	}}
+	r := Runner{
+		Engine:  eng,
+		Harness: Harness{Tools: NewRegistry(echoTool())},
+		Approve: func(context.Context, []ToolCall) (bool, error) { return false, nil },
+	}
+	conv := NewConversation("")
+
+	if _, err := r.Turn(context.Background(), conv, "go"); !errors.Is(err, ErrAwaitingApproval) {
+		t.Fatalf("expected ErrAwaitingApproval, got %v", err)
+	}
+
+	if _, err := r.Resume(context.Background(), conv, map[string]bool{"yes": true}); err != nil {
+		t.Fatal(err)
+	}
+
+	var results []Message
+	for _, m := range conv.Messages {
+		if m.Role == RoleTool {
+			results = append(results, m)
+		}
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected two tool results, got %d", len(results))
+	}
+	byID := map[string]string{results[0].ToolCallID: results[0].Content, results[1].ToolCallID: results[1].Content}
+	if byID["yes"] != "echo:ran" {
+		t.Errorf("approved call should have run, got %q", byID["yes"])
+	}
+	if byID["no"] != declinedResult {
+		t.Errorf("unapproved call should be declined, got %q", byID["no"])
 	}
 }
 

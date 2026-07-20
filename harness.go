@@ -78,12 +78,17 @@ func (r Runner) Turn(ctx context.Context, conv *Conversation, userMessage string
 
 // Resume runs the tools of a turn paused by Approve, then advances. It errors if
 // nothing is pending.
-func (r Runner) Resume(ctx context.Context, conv *Conversation) (string, error) {
+//
+// decisions maps a pending call's ID to whether the operator approved it. When
+// decisions is non-nil, a call runs only if its ID maps to true; every other
+// pending call is declined and its result records the refusal, so the model
+// continues without it. A nil map approves every pending call.
+func (r Runner) Resume(ctx context.Context, conv *Conversation, decisions map[string]bool) (string, error) {
 	calls := conv.pendingToolCalls()
 	if len(calls) == 0 {
 		return "", errors.New("agents: no pending tool calls to resume")
 	}
-	r.runToolCalls(ctx, conv, calls)
+	r.runToolCalls(ctx, conv, calls, decisions)
 	return r.advance(ctx, conv)
 }
 
@@ -128,7 +133,7 @@ func (r Runner) advance(ctx context.Context, conv *Conversation) (string, error)
 			}
 		}
 
-		r.runToolCalls(ctx, conv, resp.ToolCalls)
+		r.runToolCalls(ctx, conv, resp.ToolCalls, nil)
 	}
 
 	const exhausted = "Stopped after reaching the tool-step limit without a final answer."
@@ -136,13 +141,22 @@ func (r Runner) advance(ctx context.Context, conv *Conversation) (string, error)
 	return exhausted, nil
 }
 
-func (r Runner) runToolCalls(ctx context.Context, conv *Conversation, calls []ToolCall) {
+const declinedResult = "The operator declined to run this tool."
+
+// runToolCalls appends a tool result for each call. When decisions is non-nil, a
+// call runs only if approved; the rest record the decline so the model can
+// continue without them. A nil map runs every call.
+func (r Runner) runToolCalls(ctx context.Context, conv *Conversation, calls []ToolCall, decisions map[string]bool) {
 	for _, call := range calls {
+		content := declinedResult
+		if decisions == nil || decisions[call.ID] {
+			content = r.runOne(ctx, call)
+		}
 		conv.Messages = append(conv.Messages, Message{
 			Role:       RoleTool,
 			ToolCallID: call.ID,
 			Name:       call.Name,
-			Content:    r.runOne(ctx, call),
+			Content:    content,
 		})
 	}
 }

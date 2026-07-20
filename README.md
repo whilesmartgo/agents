@@ -82,7 +82,11 @@ runner.Authorize = func(ctx context.Context, tool agents.Tool, call agents.ToolC
 
 Set `Runner.Approve` to pause before any tools run. Returning `false` makes
 `Turn` return `agents.ErrAwaitingApproval` with the pending calls recorded as
-the last assistant turn; call `Resume` once the operator approves.
+the last assistant turn; call `Resume` once the operator has decided.
+
+`Resume` takes a per-call decision map (call ID to approved). A call runs only
+if approved; the rest are declined and the model continues without them. Pass
+`nil` to approve every pending call.
 
 ```go
 runner.Approve = func(ctx context.Context, calls []agents.ToolCall) (bool, error) {
@@ -91,8 +95,8 @@ runner.Approve = func(ctx context.Context, calls []agents.ToolCall) (bool, error
 
 answer, err := runner.Turn(ctx, conv, "restart the database")
 if errors.Is(err, agents.ErrAwaitingApproval) {
-	// show conv's pending tool calls, get approval, then:
-	answer, err = runner.Resume(ctx, conv)
+	// show conv's pending tool calls, collect a decision per call, then:
+	answer, err = runner.Resume(ctx, conv, map[string]bool{"call_1": true})
 }
 ```
 
